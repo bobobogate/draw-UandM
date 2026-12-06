@@ -279,6 +279,21 @@ footer{padding-block:clamp(64px,9vw,104px) 40px}
 .nots{gap:6px 18px}
 .nots span{border:0!important;padding:0!important;border-radius:0!important;color:var(--ink)}
 .nots span:not(:last-child)::after{content:"・";margin-left:18px;color:var(--gold)}
+
+/* ===== Reading（方格子「閱讀」文章） ===== */
+.posts{display:grid;grid-template-columns:repeat(2,1fr);gap:clamp(20px,3vw,36px)}
+@media (max-width:760px){.posts{grid-template-columns:1fr}}
+.post{display:grid;gap:12px;align-content:start;color:inherit;text-decoration:none}
+.post .art{aspect-ratio:16/9;background:var(--sky-2)}
+.post .art img{transition:transform .5s ease}
+.post:hover .art img{transform:scale(1.03)}
+.post .meta{font-size:13px;color:var(--gold);letter-spacing:.14em;font-weight:700}
+.post h3{margin:0;text-shadow:0 2px 12px rgba(20,36,52,.7)}
+.post p{color:var(--ink-2);margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 2px 12px rgba(20,36,52,.7)}
+.post .more{font-size:14px;color:var(--apricot);letter-spacing:.08em}
+.post:hover .more{color:var(--gold)}
+.posts-cta{margin-top:clamp(28px,4vw,44px)}
+@media (prefers-reduced-motion: reduce){.post .art img{transition:none}}
 </style>
 </head>
 <body>
@@ -371,6 +386,20 @@ footer{padding-block:clamp(64px,9vw,104px) 40px}
       <p>彼此繪，就是把這份被陪伴的經驗，傳下去。</p>
       <p class="sign">創辦人　陳立得</p>
     </div>
+  </div>
+</section>
+
+<!-- ===== Reading：自動抓方格子標籤「閱讀」的最新兩篇 ===== -->
+<section class="block bgsec" id="reading" style="--ov:.6" hidden>
+  <div class="bg"><img src="assets/bg-moon.webp" alt="" loading="lazy"></div>
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">Reading</p>
+      <h2>最近讀了什麼</h2>
+      <p class="lead">方格子上的閱讀筆記，最新兩篇。</p>
+    </div>
+    <div class="posts" id="posts" aria-live="polite"></div>
+    <div class="posts-cta"><a class="btn" id="postsMore" href="#" target="_blank" rel="noopener">到方格子看更多 <span class="arr" aria-hidden="true">→</span></a></div>
   </div>
 </section>
 
@@ -552,7 +581,12 @@ const CONFIG = {
   brevoFormAction: 'https://fecb8b10.sibforms.com/serve/MUIFAP7z-uwggLPAx3937P2Ix5kiPYNyJQShIbTk2L9bHhdwW_C15zU3tsGpDUsGOm4_8Xj5HlFho8oNdYuq49ewSsKByd-A7mhZkltr1h1VlaPWbd4urSqKB0kdLwed8uJXE9n9GjL_4ZOwpIBeVEYpH5bE_InVA8mN971DPRGHSGyzxKvITLKceHYOcC-VWVjaQCrRaFRTaVdAIw==',  // Brevo 表單的送出網址（Brevo 表單 → 分享 → HTML 程式碼裡 form 的 action）
   transformAPI: '/api/transform', // AI 轉化：部署到 Vercel 後就會自動接上，留空 '' 代表關閉這個功能
   needCode: true,       // true：客人要輸入你給的「體驗碼」才能轉化（Vercel 裡要設定 ACCESS_CODE）
-  dailyLimit: 1         // 每台裝置每天最多轉化幾次（真正的上限在 Vercel 的 DAILY_LIMIT）
+  dailyLimit: 1,        // 每台裝置每天最多轉化幾次（真正的上限在 Vercel 的 DAILY_LIMIT）
+  // 方格子「閱讀」區塊：填好 vocusCreatorId 才會顯示；留空 '' 代表不顯示
+  vocusCreatorId: '683cb81afd897800019e62ee', // 方格子帳號的 ID（沙龍「拍立得生活畫讀區」的擁有者）
+  vocusProfile: 'https://vocus.cc/salon/draw_read', // 「到方格子看更多」連到的網址
+  vocusTag: '閱讀',      // 只抓有這個標籤的文章
+  vocusCount: 2         // 顯示幾篇
 };
 const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -858,6 +892,36 @@ document.getElementById('letterForm').addEventListener('submit',async e=>{
   e.target.hidden=true; document.getElementById('letterDone').hidden=false;
   document.getElementById('letterDemo').hidden=!!CONFIG.brevoFormAction;
 });
+/* ============ 方格子「閱讀」文章：每次開頁面即時抓最新的 ============ */
+(function(){
+  const sec=document.getElementById('reading'), box=document.getElementById('posts'), more=document.getElementById('postsMore');
+  if(!sec || !CONFIG.vocusCreatorId) return;
+  if(CONFIG.vocusProfile) more.href=CONFIG.vocusProfile; else more.parentElement.hidden=true;
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const date=s=>{const d=new Date(s);return isNaN(d)?'':`${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`};
+  async function load(){
+    const found=[];
+    for(let page=1; page<=5 && found.length<CONFIG.vocusCount; page++){
+      const u=`https://api.vocus.cc/api/contents?creatorId=${encodeURIComponent(CONFIG.vocusCreatorId)}&num=30&order=desc&page=${page}&sort=publishAt&status=2&type=article`;
+      const r=await fetch(u); if(!r.ok) throw new Error(r.status);
+      const j=await r.json(), list=j.contents||[];
+      for(const c of list){ if((c.tags||[]).includes(CONFIG.vocusTag) && c.article) found.push(c); if(found.length>=CONFIG.vocusCount) break; }
+      if(list.length<30) break;
+    }
+    return found;
+  }
+  load().then(list=>{
+    if(!list.length) return;
+    box.innerHTML=list.map(c=>{const a=c.article, id=a._id||c.contentId;
+      return `<a class="post" href="https://vocus.cc/article/${esc(id)}" target="_blank" rel="noopener">
+        ${a.thumbnailUrl?`<div class="art"><img src="${esc(a.thumbnailUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>`:''}
+        <p class="meta">${date(c.publishAt)}${a.readingTime?`・閱讀 ${esc(a.readingTime)} 分鐘`:''}</p>
+        <h3>${esc(c.title||a.title)}</h3>
+        ${a.abstract?`<p>${esc(a.abstract)}</p>`:''}
+        <span class="more">在方格子閱讀 →</span></a>`}).join('');
+    sec.hidden=false;
+  }).catch(()=>{});
+})();
 </script>
 
 </body></html>
